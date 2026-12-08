@@ -31,8 +31,8 @@ import itertools
 import logging
 from typing import Any
 
-from . import protocol as P
 from .base import Device, wait_for
+from .drivers import advertised_prefix
 
 log = logging.getLogger("deskdot.web")
 
@@ -117,8 +117,11 @@ class WebBleDevice(Device):
     # setTimeout overflows past 2^31 ms and would fire at once.)
     connect_timeout = 7 * 24 * 3600.0
 
-    def __init__(self, address: str | None = None, bridge: Any = None, **kw: object) -> None:
+    def __init__(
+        self, address: str | None = None, bridge: Any = None, discover: bool = False, **kw: object
+    ) -> None:
         super().__init__(**kw)  # type: ignore[arg-type]
+        self.discover = discover
         self.info.address = address
         self._bridge = bridge  # None → the page's Web Bluetooth bridge, resolved on first connect
         self._listener = _Listener(self)
@@ -142,7 +145,7 @@ class WebBleDevice(Device):
             loop = asyncio.get_running_loop()
             self._connect_future = loop.create_future()
             self._picked.clear()
-            self._bridge.connect(P.NAME_PREFIX, self._listener)
+            self._bridge.connect(advertised_prefix(self.driver, self.discover), self._listener)
             try:
                 result = await wait_for(self._connect_future, CONNECT_TIMEOUT)
             except _NeedsUser as e:
@@ -178,6 +181,7 @@ class WebBleDevice(Device):
                 self._connect_future = None
             break
         address, name, write_size = result
+        self.adopt_advertised_name(name)
         self._link_up = True
         self.packet_size = max(20, write_size)
         self.info.address = address

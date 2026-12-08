@@ -32,7 +32,6 @@ from pydantic import BaseModel, Field, ValidationError
 
 from ..config import Config, Store
 from ..device import Device
-from ..device import protocol as P
 from ..gfx import Frame, to_rgb
 from ..gfx.calib import PanelCalibration, initial_calibration
 from ..gfx.calib import apply as apply_calibration
@@ -238,9 +237,9 @@ class Engine:
         self.apply_display(self.display())
         self.device.info.power = bool(self.store.get("power", True))
         self.device.set_brightness(int(self.store.get("brightness", 60)))
-        self.device.command(P.set_time())
+        self.device.command(self.device.driver.set_time())
         if self.store.get("flip"):
-            self.device.command(P.flip(True))
+            self.device.command(self.device.driver.flip(True))
         await self.device.start()
         self._refresh_background()
         self._task = asyncio.create_task(self._run(), name="engine")
@@ -1055,7 +1054,7 @@ class Engine:
                 s.native_sent = key
                 self._device_frame = None
                 try:
-                    self.device.command(app.native_command(), mode="native")
+                    self.device.command(app.native_command(self.device.driver), mode="native")
                 except Exception as e:
                     log.warning("%s native command failed: %s", s.key, e)
 
@@ -1081,7 +1080,11 @@ class Engine:
                 clip = await asyncio.to_thread(s.app.clip_frames)
                 panel_frames = [self._panel(fr) for fr in clip.frames]  # through the panel calibration
                 gif = await asyncio.to_thread(
-                    encode_gif_budget, panel_frames, clip.durations_ms, s.app.clip_colors
+                    encode_gif_budget,
+                    panel_frames,
+                    clip.durations_ms,
+                    s.app.clip_colors,
+                    self.device.gif_budget,
                 )
                 if s.baking == key:
                     s.clip, s.gif, s.clip_key = clip, gif, key
@@ -1224,10 +1227,11 @@ class Engine:
             self.current.gif_sent = None
             self.current.native_sent = None
         if mode == "clock":
+            drv = self.device.driver
             self.device.command(
                 [
-                    P.set_time(),
-                    P.clock(int(cfg["clock_style"]), True, bool(cfg["hour24"]), to_rgb(cfg["color"])),
+                    drv.set_time(),
+                    drv.clock(int(cfg["clock_style"]), True, bool(cfg["hour24"]), to_rgb(cfg["color"])),
                 ],
                 mode="native",
             )
@@ -1248,7 +1252,9 @@ class Engine:
                         app.render(fr, i / fps)
                         frames.append(fr)
                     durations = [round(1000 / fps)] * len(frames)
-                return encode_gif_budget([self._panel(fr) for fr in frames], durations, app.clip_colors)
+                return encode_gif_budget(
+                    [self._panel(fr) for fr in frames], durations, app.clip_colors, self.device.gif_budget
+                )
 
             self.device.show_gif(await asyncio.to_thread(bake))
         ok = await self.device.flush(30.0)
@@ -1416,7 +1422,7 @@ class Engine:
         self._test_gif_at = now
         card.panel = self.calibration
         frames, durations = await asyncio.to_thread(card.clip)
-        gif = await asyncio.to_thread(encode_gif_budget, frames, durations)
+        gif = await asyncio.to_thread(encode_gif_budget, frames, durations, 256, self.device.gif_budget)
         self.show_test(card, seconds)
         self._test_gif_key = card.name + "|clip"
         self.device.show_gif(gif)
@@ -1453,7 +1459,7 @@ class Engine:
 
     def set_flip(self, on: bool) -> None:
         self.store.set("flip", on)
-        self.device.command(P.flip(on))
+        self.device.command(self.device.driver.flip(on))
         self.changed()
 
     # ================================================================= state

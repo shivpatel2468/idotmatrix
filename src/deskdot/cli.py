@@ -31,6 +31,7 @@ def _serve(a: argparse.Namespace) -> None:
         address=a.address,
         port=a.port,
         host=a.host,
+        panel=a.panel,
     )
     logging.basicConfig(
         level=cfg.log_level, format="%(asctime)s %(levelname)-7s %(name)s: %(message)s", datefmt="%H:%M:%S"
@@ -38,27 +39,41 @@ def _serve(a: argparse.Namespace) -> None:
     uvicorn.run(create_app(cfg), host=cfg.host, port=cfg.port, log_level="warning", ws_ping_interval=20)
 
 
-def _scan(_a: argparse.Namespace) -> None:
+def _scan(a: argparse.Namespace) -> None:
+    from .config import load_config
     from .device.ble import scan
+    from .device.drivers import get_driver, name_prefixes
 
-    found = asyncio.run(scan())
+    cfg = load_config(Path(a.config) if a.config else None, panel=a.panel)
+    if cfg.panel == "auto":
+        found = asyncio.run(scan(prefixes=name_prefixes()))
+        looking = "IDM-* or LED_BLE_*"
+    else:
+        driver = get_driver(cfg.panel)
+        found = asyncio.run(scan(prefix=driver.name_prefix))
+        looking = f"{driver.name_prefix}*"
     if not found:
-        print("No IDM-* panels found. Is it powered, and disconnected from the phone app?")
+        print(f"No {looking} panels found. Is it powered, and disconnected from the phone app?")
     for d in found:
-        print(f"{d['address']}  {d['name']:<16} rssi {d['rssi']}")
+        name = str(d["name"])
+        kind = str(d.get("panel") or "")
+        print(f"{d['address']}  {name:<22} {kind:<10} rssi {d['rssi']}")
 
 
 def _doctor(a: argparse.Namespace) -> None:
     """Connect, draw corner markers + a colour ramp, report link stats."""
     from .config import load_config
-    from .device import protocol as P
     from .device.ble import BleDevice
+    from .device.drivers import get_driver
     from .gfx import Frame, hsv
 
-    address = a.address or load_config().address
+    cfg = load_config(Path(a.config) if getattr(a, "config", None) else None, panel=a.panel)
+    discover = cfg.panel == "auto"
+    driver = get_driver("idotmatrix" if discover else cfg.panel)
+    address = a.address or cfg.address
 
     async def run() -> None:
-        dev = BleDevice(address)
+        dev = BleDevice(address, discover=discover, driver=driver)
         await dev.start()
         for _ in range(60):
             if dev.connected:
@@ -68,7 +83,9 @@ def _doctor(a: argparse.Namespace) -> None:
             print(f"FAIL: could not connect ({dev.info.last_error})")
             await dev.stop()
             sys.exit(1)
-        print(f"connected to {dev.info.name} {dev.info.address}, write chunk {dev.info.mtu} B")
+        print(
+            f"connected to {dev.info.name} {dev.info.address}, protocol {dev.driver.id}, write chunk {dev.info.mtu} B"
+        )
         f = Frame()
         for x in range(32):
             f.vline(x, 12, 8, hsv(x / 32))
@@ -77,7 +94,7 @@ def _doctor(a: argparse.Namespace) -> None:
         f.rect(0, 0, 32, 32, (40, 40, 60), fill=False)
         f.text_center(3, "DESKDOT", (255, 72, 24))
         f.text_center(24, "OK", (0, 255, 120))
-        dev.command(P.brightness(50))
+        dev.command(dev.driver.brightness(50))
         dev.show_frame(f.to_png())
         await asyncio.sleep(3)
         print(
@@ -157,13 +174,25 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("--address", help="panel MAC address (overrides config)")
     s.add_argument("--port", type=int)
     s.add_argument("--host")
+    s.add_argument(
+        "--panel", choices=["auto", "idotmatrix", "ipixel"], help="panel firmware (default: deskdot.toml)"
+    )
     s.add_argument("--config", help="path to deskdot.toml")
     s.set_defaults(fn=_serve)
-    sub.add_parser("scan", help="find nearby panels").set_defaults(fn=_scan)
+    sc = sub.add_parser("scan", help="find nearby panels")
+    sc.add_argument(
+        "--panel", choices=["auto", "idotmatrix", "ipixel"], help="which advertised name to look for"
+    )
+    sc.add_argument("--config", help="path to deskdot.toml")
+    sc.set_defaults(fn=_scan)
     d = sub.add_parser("doctor", help="connect and draw a test pattern")
     d.add_argument(
-        "--address", default=None, help="panel MAC (default: deskdot.toml, else the first IDM-* found)"
+        "--address", default=None, help="panel id (default: deskdot.toml, else the first matching panel)"
     )
+    d.add_argument(
+        "--panel", choices=["auto", "idotmatrix", "ipixel"], help="panel firmware (default: deskdot.toml)"
+    )
+    d.add_argument("--config", help="path to deskdot.toml")
     d.set_defaults(fn=_doctor)
     pv = sub.add_parser("preview", help="render one app frame to PNG (no hardware)")
     pv.add_argument("app")

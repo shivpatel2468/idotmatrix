@@ -166,6 +166,10 @@ class BleBridge private constructor(private val context: Context) {
         scan(scanPrefix, scanAddress, attempt)
     }
 
+    /** `IDM-|LED_BLE_` matches either family. One prefix, the previous behaviour, still matches. */
+    private fun nameMatches(name: String, prefix: String): Boolean =
+        prefix.split('|').any { it.isNotEmpty() && name.startsWith(it) }
+
     private fun scan(prefix: String, address: String?, my: Int) {
         val scanner = adapter?.bluetoothLeScanner ?: return fail("Bluetooth LE scanner unavailable")
         // No MAC: by name (any IDM- panel). A remembered MAC may be an old panel: with the screen on, a name will do too.
@@ -175,7 +179,7 @@ class BleBridge private constructor(private val context: Context) {
                 val dev = result.device
                 val name = result.scanRecord?.deviceName ?: dev.name ?: ""
                 val match = (address != null && dev.address.equals(address, true)) ||
-                    (byName && name.startsWith(prefix))
+                    (byName && nameMatches(name, prefix))
                 if (match && my == attempt && scanning != null) {
                     stopScan()
                     openGatt(dev)

@@ -292,20 +292,44 @@ class TransferCalibBody(BaseModel):
 
 # ======================================================================= app
 def build_device(cfg: Config) -> Device:
+    from .device.drivers import get_driver
+
     interval = 1.0 / cfg.max_fps
+    # auto has no bytes of its own. The simulator never sees an advertisement, so it stays iDotMatrix.
+    # A real radio starts on iDotMatrix and rebinds when the advertised name arrives.
+    discover = cfg.panel == "auto" and cfg.device != "sim"
+    driver = get_driver("idotmatrix" if cfg.panel == "auto" else cfg.panel)
     if cfg.device == "sim":
-        return SimDevice(min_frame_interval=interval)
+        return SimDevice(min_frame_interval=interval, driver=driver)
     if cfg.device == "android":
         from .device.android import AndroidBleDevice
 
-        return AndroidBleDevice(cfg.address, min_frame_interval=interval, packet_gap=cfg.packet_gap_ms / 1000)
+        return AndroidBleDevice(
+            cfg.address,
+            min_frame_interval=interval,
+            packet_gap=cfg.packet_gap_ms / 1000,
+            driver=driver,
+            discover=discover,
+        )
     if cfg.device == "web":
         from .device.web import WebBleDevice
 
-        return WebBleDevice(cfg.address, min_frame_interval=interval, packet_gap=cfg.packet_gap_ms / 1000)
+        return WebBleDevice(
+            cfg.address,
+            min_frame_interval=interval,
+            packet_gap=cfg.packet_gap_ms / 1000,
+            driver=driver,
+            discover=discover,
+        )
     from .device.ble import BleDevice
 
-    return BleDevice(cfg.address, min_frame_interval=interval, packet_gap=cfg.packet_gap_ms / 1000)
+    return BleDevice(
+        cfg.address,
+        min_frame_interval=interval,
+        packet_gap=cfg.packet_gap_ms / 1000,
+        driver=driver,
+        discover=discover,
+    )
 
 
 def create_app(cfg: Config) -> FastAPI:
@@ -376,11 +400,12 @@ def create_app(cfg: Config) -> FastAPI:
         beat = asyncio.create_task(ws_hub.heartbeat())
         update_check = asyncio.create_task(updater.auto_loop())
         log.info(
-            "DeskDot %s on http://%s:%d (device=%s, plugins=%s)",
+            "DeskDot %s on http://%s:%d (device=%s, panel=%s, plugins=%s)",
             __version__,
             cfg.host,
             cfg.port,
             cfg.device,
+            cfg.panel,
             plugins,
         )
         try:
@@ -1491,8 +1516,11 @@ Each character in each row MUST be defined in the palette dictionary with a 6-di
         if cfg.device in ("web", "android"):
             return []  # the browser's own device chooser / the phone's bridge picks the panel
         from .device.ble import scan as ble_scan
+        from .device.drivers import name_prefixes
 
-        return await ble_scan()
+        if cfg.panel == "auto":
+            return await ble_scan(prefixes=name_prefixes())
+        return await ble_scan(prefix=device.driver.name_prefix)
 
     @app.post("/api/device/raw")
     async def raw(hex_payload: str = Body(..., embed=True, alias="hex")) -> dict[str, Any]:

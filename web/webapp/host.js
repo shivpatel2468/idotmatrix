@@ -696,8 +696,17 @@
       this.set(this.state, step, step);
     },
 
+    namePrefix: "IDM-",
+
+    nameMatches(name) {
+      return (this.namePrefix || "IDM-").split("|").some((p) => p && (name || "").startsWith(p));
+    },
+
     request(m) {
-      if (m.op === "connect") return this.connect();
+      if (m.op === "connect") {
+        if (m.namePrefix) this.namePrefix = m.namePrefix;
+        return this.connect();
+      }
       if (m.op === "write") return this.enqueue(m.data, m.withResponse, m.token);
       if (m.op === "disconnect") return this.disconnect();
     },
@@ -710,7 +719,7 @@
     async remembered() {
       if (!navigator.bluetooth || !navigator.bluetooth.getDevices) return null;
       try {
-        const list = (await navigator.bluetooth.getDevices()).filter((d) => (d.name || "").startsWith("IDM-"));
+        const list = (await navigator.bluetooth.getDevices()).filter((d) => this.nameMatches(d.name));
         const id = LS.get("deskdot.web.panel");
         return list.find((d) => d.id === id) || list[0] || null;
       } catch {
@@ -925,7 +934,8 @@
       }
       let dev;
       try {
-        dev = await navigator.bluetooth.requestDevice({ filters: [{ namePrefix: "IDM-" }], optionalServices: [SERVICE] });
+        const filters = (this.namePrefix || "IDM-").split("|").filter(Boolean).map((namePrefix) => ({ namePrefix }));
+        dev = await navigator.bluetooth.requestDevice({ filters, optionalServices: [SERVICE] });
       } catch (e) {
         if (e && e.name === "NotFoundError" && /adapter/i.test(e.message || ""))
           return ui.toast("Bluetooth is off, or this computer has no Bluetooth adapter. Turn it on and try again.", true);

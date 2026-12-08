@@ -28,8 +28,8 @@ import itertools
 import logging
 from typing import Any
 
-from . import protocol as P
 from .base import Device, wait_for
+from .drivers import advertised_prefix
 
 log = logging.getLogger("deskdot.android")
 
@@ -106,8 +106,9 @@ def _java_bridge_and_listener(events: _Events) -> tuple[Any, Any]:  # pragma: no
 class AndroidBleDevice(Device):
     kind = "android"
 
-    def __init__(self, address: str | None, bridge: Any = None, **kw: object) -> None:
+    def __init__(self, address: str | None, bridge: Any = None, discover: bool = False, **kw: object) -> None:
         super().__init__(**kw)  # type: ignore[arg-type]
+        self.discover = discover
         self.info.address = address
         self._bridge = bridge  # None → the real Kotlin bridge, resolved on first connect
         self._listener: Any = None
@@ -131,7 +132,7 @@ class AndroidBleDevice(Device):
         self._set(status="scanning")
         loop = asyncio.get_running_loop()
         self._connect_future = loop.create_future()
-        self._bridge.connect(self.info.address, P.NAME_PREFIX, self._listener)
+        self._bridge.connect(self.info.address, advertised_prefix(self.driver, self.discover), self._listener)
         try:
             address, name, write_size = await wait_for(self._connect_future, CONNECT_TIMEOUT)
         except TimeoutError:
@@ -146,6 +147,7 @@ class AndroidBleDevice(Device):
             raise
         finally:
             self._connect_future = None
+        self.adopt_advertised_name(name)
         self._link_up = True
         self.packet_size = max(20, min(write_size, MAX_PACKET))
         self.info.address = address
