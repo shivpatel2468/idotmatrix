@@ -37,8 +37,11 @@ class Config(BaseModel):
     public_url: str | None = None
     # "android": inside the DeskDot Android app; "web": in a browser tab through Web Bluetooth (docs/WEB_APP.md)
     device: Literal["ble", "sim", "android", "web"] = "ble"
+    # "auto" reads the advertised name (IDM- or LED_BLE_). The other two force that dialect.
+    # Omitted, this stays idotmatrix, which is the behaviour from before `panel` existed.
+    panel: Literal["auto", "idotmatrix", "ipixel"] = "idotmatrix"
     address: str | None = Field(
-        default=None, description="Panel MAC (`deskdot scan`); empty = first IDM-* found"
+        default=None, description="Panel MAC (`deskdot scan`); empty = first panel matching `panel`"
     )
     max_fps: float = Field(default=12.0, ge=0.5, le=30, description="Upper bound on frames pushed over BLE")
     packet_gap_ms: float = Field(

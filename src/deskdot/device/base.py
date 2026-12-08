@@ -26,8 +26,8 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from . import protocol as P
 from .diagnose import diagnose
+from .drivers import PanelDriver, dialect_for_name, get_driver
 
 log = logging.getLogger("deskdot.device")
 GIF_COOLDOWN = 3.0  # s between GIF uploads; back-to-back uploads make the panel stop acking
@@ -130,7 +130,11 @@ class Device(ABC):
         min_frame_interval: float = 0.08,
         on_change: Callable[[], None] | None = None,
         packet_gap: float = 0.018,
+        driver: PanelDriver | None = None,
     ) -> None:
+        self.driver = driver or get_driver("idotmatrix")
+        #: ``panel = "auto"``: replace ``driver`` from the advertised name before the first write.
+        self.discover = False
         self.info = DeviceInfo(kind=self.kind)
         self.min_frame_interval = min_frame_interval
         # Verified on hardware 2026-09-24: back-to-back write-without-response packets are silently
@@ -174,6 +178,18 @@ class Device(ABC):
         self.gate: Callable[[], str | None] | None = None
 
     # ------------------------------------------------------------- lifecycle
+    def adopt_advertised_name(self, name: str) -> None:
+        """Bind the dialect the advertisement named. Explicit ``panel`` values leave the driver alone."""
+        if not self.discover:
+            return
+        dialect = dialect_for_name(name or "")
+        if dialect is None:
+            raise ConnectionError(
+                f"panel {name!r} does not advertise IDM- or LED_BLE_, so the protocol is unknown"
+            )
+        self.driver = get_driver(dialect)
+        log.info("panel protocol %s from advertised name %s", dialect, name)
+
     async def start(self) -> None:
         self._stopping = False
         self._writer = asyncio.create_task(self._write_loop(), name="device-writer")
@@ -341,13 +357,13 @@ class Device(ABC):
     def set_power(self, on: bool) -> None:
         """Screen on/off. While off nothing visual is sent, so the panel stays dark."""
         self.info.power = on
-        self.command(P.screen_on() if on else P.screen_off())
+        self.command(self.driver.screen_on() if on else self.driver.screen_off())
         if on:
             self._replay_visual()
 
     def set_brightness(self, percent: int) -> None:
         self._last_brightness = max(5, min(100, int(percent)))
-        self.command(P.brightness(self._last_brightness))
+        self.command(self.driver.brightness(self._last_brightness))
 
     # ------------------------------------------------------------ backend I/O
     @abstractmethod
@@ -537,8 +553,10 @@ class Device(ABC):
             self._safe_replay = False
             self._gif_ready_at = time.monotonic() + GIF_COOLDOWN
         if self._last_brightness is not None:
-            self._commands.appendleft((P.brightness(self._last_brightness), None))
-        self._commands.appendleft((P.screen_on() if self.info.power else P.screen_off(), None))
+            self._commands.appendleft((self.driver.brightness(self._last_brightness), None))
+        self._commands.appendleft(
+            (self.driver.screen_on() if self.info.power else self.driver.screen_off(), None)
+        )
         self._replay_visual()
 
     def _replay_visual(self) -> None:
@@ -551,10 +569,14 @@ class Device(ABC):
         self._wake.set()
 
     async def _ensure_diy(self) -> None:
-        if self.info.mode != "diy":
-            await self._write(P.diy_mode(1))
-            self._set(mode="diy")
+        if self.info.mode == "diy":
+            return
+        # iDotMatrix blanks the panel on this command and refuses frames until it arrives. iPixel shows a PNG
+        # without it, and the only captured "fun mode" bytes are the same as power, so that driver skips it.
+        if self.driver.diy_before_frames:
+            await self._write(self.driver.diy_mode(1))
             await asyncio.sleep(0.05)
+        self._set(mode="diy")
 
     async def _write_loop(self) -> None:
         while True:
@@ -607,7 +629,7 @@ class Device(ABC):
             self._frames_unacked = 0
             # Never abandon a GIF mid-upload: a half-sent GIF leaves the firmware ignoring the next one (verified
             # on hardware 2026-09-27 — blank panel). Finish it, then the newest visual goes out next (latest wins).
-            for chunk in P.gif_upload(gif):
+            for chunk in self.driver.gif_upload(gif):
                 await self._write(chunk)
                 if await self._await_ack(3.0) is None:
                     log.warning("no ack for a GIF chunk; continuing")
@@ -621,7 +643,7 @@ class Device(ABC):
             await self._ensure_diy()
             batch, self._pixels = self._pixels, {}
             for (x, y), (r, g, b) in batch.items():
-                await self._write(P.pixel(x, y, r, g, b))
+                await self._write(self.driver.pixel(x, y, r, g, b))
             self._account(10 * len(batch), t0, frame=False)
             return True
         if self._frame is not None:
@@ -631,7 +653,7 @@ class Device(ABC):
                 return True  # re-evaluate: a command may have arrived meanwhile
             png, self._frame = self._frame, None
             await self._ensure_diy()
-            payload = P.image_upload(png)
+            payload = self.driver.image_upload(png)
             # Flow control: drain incoming ACKs non-blockingly to maintain a steady cadence
             while not self._acks.empty():
                 self._acks.get_nowait()

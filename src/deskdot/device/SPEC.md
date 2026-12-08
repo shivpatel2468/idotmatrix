@@ -57,6 +57,21 @@ replay); backends (`ble.py` desktop, `android.py`, `web.py`, `sim.py`) implement
   *Reconnect now*, a holder letting go or opening the Android app starts the back-off over at 1 s. Waiting at the
   hand-over gate is not failing. Tests: `tests/test_keepawake.py::test_next_backoff_grows_long_after_ten_minutes`,
   `tests/test_keepawake.py::test_supervisor_backs_off_long_and_reconnect_now_starts_over`.
+- **R-DEV-13** `panel` selects the firmware dialect (`idotmatrix` when omitted, `ipixel` for `LED_BLE_` panels
+  such as iPixel Color and Vaettlo, `auto` to read the advertised name). `device` stays the radio. An omitted
+  `panel` sends the same bytes as before. `auto` binds iDotMatrix for an `IDM-` name and iPixel for `LED_BLE_`;
+  when both kinds are visible and no address is pinned, the iDotMatrix panel is the one connected. The
+  simulator has no advertisement, so `auto` there stays iDotMatrix. iPixel frames do not send the iDotMatrix
+  DIY-mode command (it blanks that panel, and on iPixel the only captured lookalike is the power command).
+  Firmware modes with no iPixel capture (scoreboard, countdown, stopwatch, effects, solid colour) are refused. Tests:
+  `tests/test_panel_driver.py::test_default_driver_is_idotmatrix_and_bytes_match_protocol`,
+  `tests/test_panel_driver.py::test_ipixel_short_commands`,
+  `tests/test_panel_driver.py::test_ipixel_image_and_gif_headers`,
+  `tests/test_panel_driver.py::test_ipixel_refuses_unverified_firmware_modes`,
+  `tests/test_panel_driver.py::test_config_selects_the_panel`,
+  `tests/test_panel_driver.py::test_auto_picks_the_dialect_from_the_advertised_name`,
+  `tests/test_panel_driver.py::test_ipixel_frames_do_not_send_diy_mode`.
+
 ## Invariants
 
 - **I-DEV-1** The engine is the only process that owns the link. `bleak` is imported only in `device/`.
@@ -65,19 +80,24 @@ replay); backends (`ble.py` desktop, `android.py`, `web.py`, `sim.py`) implement
 - **I-DEV-2** Never disconnect voluntarily (the panel shows a pairing screen). The only exception is the user's
   explicit *Release the panel* (ADR 0013).
 - **I-DEV-3** Never queue frames FIFO toward the panel.
-- **I-DEV-4** `diy_mode(1)` is sent only when entering DIY from another mode (it blanks the panel).
+- **I-DEV-4** `diy_mode(1)` is sent only when entering DIY from another mode, and only for a dialect that needs it
+  (it blanks an iDotMatrix). iPixel frames skip it.
 - **I-DEV-5** Link physics (pacing, one frame in flight, chunk acks, GIF cool-down 3 s, the 40 KB budget) are not
   "optimised" without re-testing on the panel and recording it in HARDWARE_PROTOCOL.md.
-- **I-DEV-6** Any change to `protocol.py` comes with pinned bytes in `tests/test_protocol.py`.
+- **I-DEV-6** Any change to `protocol.py` comes with pinned bytes in `tests/test_protocol.py`. iPixel bytes
+  live in `ipixel.py` and are pinned in `tests/test_panel_driver.py`. The iDotMatrix bytes are not a stand-in
+  for the other dialect.
 
 ## Interfaces
 
 `Device.show_frame / show_gif / command / set_pixels / retry_now / release / pause_writes`; `state.device` (link
 stats, `reason`, `hint`, `rssi`); `POST /api/device/link`, `POST /api/device/reconnect`, `GET /api/device/scan`,
-`POST /api/device/raw`, `GET /api/health`. Notifications on `fa03`, writes on `fa02`.
+`POST /api/device/raw`, `GET /api/health`. Notifications on `fa03`, writes on `fa02`. `panel` in `deskdot.toml`
+(`auto` | `idotmatrix` | `ipixel`) chooses `device/drivers.py`; both dialects share those characteristics.
+`auto` resolves from the advertised name before the first write.
 
 ## Open questions
 
 - Whether `packet_gap_ms` can drop below 30 ms (HARDWARE_PROTOCOL.md § Unverified).
 
-Last verified: 2026-11-05
+Last verified: 2026-12-08

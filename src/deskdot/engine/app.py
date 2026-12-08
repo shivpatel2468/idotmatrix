@@ -231,7 +231,8 @@ class App:
         but no more often than `clip_refresh` seconds; settings changes (`clip_key`) always re-bake at once."""
         return ""
 
-    def native_command(self) -> bytes | list[bytes]:
+    def native_command(self, driver: object | None = None) -> bytes | list[bytes]:
+        del driver
         raise NotImplementedError
 
     # ----------------------------------------------------------- scheduling

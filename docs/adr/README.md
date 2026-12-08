@@ -19,5 +19,6 @@
 | 0015 | [Hand the panel over between DeskDots, cleanly, with one button](0015-panel-handover-between-deskdots.md) | Proposed |
 | 0016 | [Let the phone sleep when there is nothing to drive](0016-android-power-model.md) | Proposed |
 | 0017 | [Sign each release's checksums.txt; the apps install only what the owner signed](0017-signed-release-checksums.md) | Proposed |
+| 0018 | [Select the panel dialect with `panel`, separate from the radio](0018-panel-dialect.md) | Proposed |
 
 New decisions: copy the format, next number, status `Proposed` → `Accepted`. Never rewrite an accepted ADR; supersede it.

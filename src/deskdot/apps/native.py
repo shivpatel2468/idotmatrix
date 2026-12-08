@@ -6,7 +6,7 @@ from typing import ClassVar
 
 from pydantic import Field
 
-from ..device import protocol as P
+from ..device.drivers import PanelDriver, get_driver
 from ..engine.app import App, AppSettings, Choice, Color, Kind, register
 from ..gfx import Frame, hsv, to_rgb
 
@@ -47,22 +47,25 @@ class Native(App):
     def kind(self) -> Kind:
         return "native"
 
-    def native_command(self) -> bytes | list[bytes]:
+    def native_command(self, driver: PanelDriver | None = None) -> bytes | list[bytes]:
+        drv = driver or get_driver("idotmatrix")
         s = self.settings
+        if s.feature not in drv.native_features:
+            raise ValueError(f"{drv.label} has no firmware {s.feature}")
         rgb = to_rgb(s.color)
         match s.feature:
             case "clock":
-                return [P.set_time(), P.clock(s.clock_style, s.show_date, s.hour24, rgb)]
+                return [drv.set_time(), drv.clock(s.clock_style, s.show_date, s.hour24, rgb)]
             case "effect":
-                return P.effect(s.effect, [rgb, hsv(0.33), hsv(0.66)])
+                return drv.effect(s.effect, [rgb, hsv(0.33), hsv(0.66)])
             case "color":
-                return P.fullscreen_color(*rgb)
+                return drv.fullscreen_color(*rgb)
             case "scoreboard":
-                return P.scoreboard(s.score_left, s.score_right)
+                return drv.scoreboard(s.score_left, s.score_right)
             case "countdown":
-                return [P.countdown(0, 0, 0), P.countdown(1, s.minutes, s.seconds)]
+                return [drv.countdown(0, 0, 0), drv.countdown(1, s.minutes, s.seconds)]
             case "stopwatch":
-                return [P.chronograph(0), P.chronograph(1)]
+                return [drv.chronograph(0), drv.chronograph(1)]
         raise ValueError(s.feature)
 
     def render(self, f: Frame, t: float) -> None:
