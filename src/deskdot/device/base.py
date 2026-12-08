@@ -135,6 +135,7 @@ class Device(ABC):
         self.driver = driver or get_driver("idotmatrix")
         #: ``panel = "auto"``: replace ``driver`` from the advertised name before the first write.
         self.discover = False
+        self._dialect_known = False
         self.info = DeviceInfo(kind=self.kind)
         self.min_frame_interval = min_frame_interval
         # Verified on hardware 2026-09-24: back-to-back write-without-response packets are silently
@@ -188,7 +189,17 @@ class Device(ABC):
                 f"panel {name!r} does not advertise IDM- or LED_BLE_, so the protocol is unknown"
             )
         self.driver = get_driver(dialect)
+        self._dialect_known = True
         log.info("panel protocol %s from advertised name %s", dialect, name)
+
+    @property
+    def gif_budget(self) -> int:
+        """Bytes a baked GIF may use. Until ``auto`` has seen a name, keep the smaller panel's limit."""
+        if self.discover and not self._dialect_known:
+            from .drivers import DIALECTS
+
+            return min(get_driver(name).gif_budget for name in DIALECTS)
+        return self.driver.gif_budget
 
     async def start(self) -> None:
         self._stopping = False

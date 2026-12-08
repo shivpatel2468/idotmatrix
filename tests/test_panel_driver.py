@@ -118,6 +118,29 @@ def test_auto_picks_the_dialect_from_the_advertised_name() -> None:
     assert pick_advertisement(room, "cc") is None
 
 
+def test_ipixel_gif_fits_in_one_command() -> None:
+    from deskdot.device import SimDevice
+    from deskdot.device.ipixel import UPLOAD_CHUNK
+    from deskdot.gfx import Frame
+    from deskdot.gfx.image import GIF_BUDGET, encode_gif_budget
+
+    assert get_driver("idotmatrix").gif_budget == GIF_BUDGET
+    assert get_driver("ipixel").gif_budget == UPLOAD_CHUNK
+    frames = []
+    for n in range(24):
+        frame = Frame()
+        frame.px[:] = (n * 9 % 256, (n * 40) % 256, (n * 17) % 256)
+        frames.append(frame)
+    gif = encode_gif_budget(frames, [80] * len(frames), 256, get_driver("ipixel").gif_budget)
+    assert len(gif) <= UPLOAD_CHUNK
+    assert len(get_driver("ipixel").gif_upload(gif)) == 1
+    waiting = SimDevice()
+    waiting.discover = True
+    assert waiting.gif_budget == UPLOAD_CHUNK
+    waiting.adopt_advertised_name("IDM-1")
+    assert waiting.gif_budget == GIF_BUDGET
+
+
 def test_auto_adopts_the_named_dialect_and_an_explicit_panel_does_not() -> None:
     from deskdot.device import SimDevice
 

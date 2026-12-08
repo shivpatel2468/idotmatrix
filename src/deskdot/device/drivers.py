@@ -28,6 +28,8 @@ class PanelDriver(Protocol):
     #: iDotMatrix blanks the panel when this is sent, and frames require it. iPixel shows a PNG without it.
     diy_before_frames: bool
     native_features: frozenset[str]
+    #: Biggest GIF this firmware accepts as one command. A larger file is split, and the iPixel split is unproven.
+    gif_budget: int
 
     def screen_on(self) -> bytes: ...
     def screen_off(self) -> bytes: ...
@@ -63,6 +65,7 @@ class IdotmatrixDriver:
     uuid_notify = idot.UUID_NOTIFY
     diy_before_frames = True
     native_features = frozenset({"clock", "effect", "color", "scoreboard", "countdown", "stopwatch"})
+    gif_budget = 40 * 1024  # gfx.image.GIF_BUDGET, the measured iDotMatrix limit
 
     def screen_on(self) -> bytes:
         return idot.screen_on()
@@ -128,6 +131,7 @@ class IpixelDriver:
     uuid_notify = ipixel.UUID_NOTIFY
     diy_before_frames = False
     native_features = frozenset({"clock"})
+    gif_budget = ipixel.UPLOAD_CHUNK  # one command; a second 12 KB piece does not play on this firmware
 
     def screen_on(self) -> bytes:
         return ipixel.screen_on()

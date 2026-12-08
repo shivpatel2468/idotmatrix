@@ -63,6 +63,8 @@ replay); backends (`ble.py` desktop, `android.py`, `web.py`, `sim.py`) implement
   when both kinds are visible and no address is pinned, the iDotMatrix panel is the one connected. The
   simulator has no advertisement, so `auto` there stays iDotMatrix. iPixel frames do not send the iDotMatrix
   DIY-mode command (it blanks that panel, and on iPixel the only captured lookalike is the power command).
+  An iPixel GIF is encoded to one 12 KB command, because a second piece does not play on that firmware. The
+  iDotMatrix budget stays 40 KB.
   Firmware modes with no iPixel capture (scoreboard, countdown, stopwatch, effects, solid colour) are refused. Tests:
   `tests/test_panel_driver.py::test_default_driver_is_idotmatrix_and_bytes_match_protocol`,
   `tests/test_panel_driver.py::test_ipixel_short_commands`,
@@ -70,7 +72,8 @@ replay); backends (`ble.py` desktop, `android.py`, `web.py`, `sim.py`) implement
   `tests/test_panel_driver.py::test_ipixel_refuses_unverified_firmware_modes`,
   `tests/test_panel_driver.py::test_config_selects_the_panel`,
   `tests/test_panel_driver.py::test_auto_picks_the_dialect_from_the_advertised_name`,
-  `tests/test_panel_driver.py::test_ipixel_frames_do_not_send_diy_mode`.
+  `tests/test_panel_driver.py::test_ipixel_frames_do_not_send_diy_mode`,
+  `tests/test_panel_driver.py::test_ipixel_gif_fits_in_one_command`.
 
 ## Invariants
 

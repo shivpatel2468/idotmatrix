@@ -1080,7 +1080,11 @@ class Engine:
                 clip = await asyncio.to_thread(s.app.clip_frames)
                 panel_frames = [self._panel(fr) for fr in clip.frames]  # through the panel calibration
                 gif = await asyncio.to_thread(
-                    encode_gif_budget, panel_frames, clip.durations_ms, s.app.clip_colors
+                    encode_gif_budget,
+                    panel_frames,
+                    clip.durations_ms,
+                    s.app.clip_colors,
+                    self.device.gif_budget,
                 )
                 if s.baking == key:
                     s.clip, s.gif, s.clip_key = clip, gif, key
@@ -1248,7 +1252,9 @@ class Engine:
                         app.render(fr, i / fps)
                         frames.append(fr)
                     durations = [round(1000 / fps)] * len(frames)
-                return encode_gif_budget([self._panel(fr) for fr in frames], durations, app.clip_colors)
+                return encode_gif_budget(
+                    [self._panel(fr) for fr in frames], durations, app.clip_colors, self.device.gif_budget
+                )
 
             self.device.show_gif(await asyncio.to_thread(bake))
         ok = await self.device.flush(30.0)
@@ -1416,7 +1422,7 @@ class Engine:
         self._test_gif_at = now
         card.panel = self.calibration
         frames, durations = await asyncio.to_thread(card.clip)
-        gif = await asyncio.to_thread(encode_gif_budget, frames, durations)
+        gif = await asyncio.to_thread(encode_gif_budget, frames, durations, 256, self.device.gif_budget)
         self.show_test(card, seconds)
         self._test_gif_key = card.name + "|clip"
         self.device.show_gif(gif)
